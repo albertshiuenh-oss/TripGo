@@ -1772,3 +1772,42 @@ test('切到 English／日本語：行程頁的介面文字（停留、分類、
   expect(await list()).toContain('停留 3時');
   await expect(page.locator('#btn-add-stop')).toContainText('新增景點');
 });
+
+async function tapFromFoodTab(page, name) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-24T10:00:00+09:00'));
+  await enterTrip(page);
+  await page.evaluate(() => {
+    const st = {}; let n = 0;
+    for (const d of ['Dec 24', 'Dec 25', 'Dec 26', 'Dec 27', 'Dec 28']) {
+      for (const [t, name, cat] of [['09:00', '景點', '景點'], ['12:00', '午餐', '餐廳'], ['15:00', '散步', '景點'], ['19:00', '晚餐', '餐廳']]) {
+        n++; st['-s' + String(n).padStart(2, '0')] = { name: d + ' ' + name, day: d, arrive: t, depart: t, lat: 35.1, lng: 129, category: cat, createdAt: n };
+      }
+    }
+    window.FB.set('tripgo/groups/TEST01/stops', st);
+  });
+  await page.waitForFunction(() => S.stops.length === 20);
+  await page.locator('.tab[data-pane="restaurant"]').click();
+  await page.locator('.rest-row', { hasText: name }).click();
+  await expect(page.locator('#pane-itinerary')).toHaveClass(/on/);
+  await page.waitForTimeout(800);   // 超過「捲到今天」的 350ms 和展開動畫
+  return page.evaluate((name) => {
+    const i = S.stops.findIndex((s) => s.name === name);
+    const box = document.getElementById('pane-itinerary').getBoundingClientRect(), row = document.getElementById('sw-' + i).getBoundingClientRect();
+    const p = document.getElementById('pane-itinerary');
+    return { off: row.top - box.top, atBottom: p.scrollTop >= p.scrollHeight - p.clientHeight - 1, rowBottom: row.bottom - box.top, boxH: box.height,
+      open: document.getElementById('se-' + i).classList.contains('open') || getComputedStyle(document.getElementById('se-' + i)).display !== 'none' };
+  }, name);
+}
+test('食住規畫點餐廳 → 跳回行程並捲到那家餐廳（展開），不會被「捲到今天」蓋掉', async ({ page }) => {
+  const r = await tapFromFoodTab(page, 'Dec 26 晚餐');
+  expect(r.off).toBeGreaterThanOrEqual(0);
+  expect(r.off).toBeLessThan(40);   // 在清單最上方
+  expect(r.open).toBe(true);
+});
+test('點清單最後一家餐廳：捲到底，餐廳完整出現在畫面裡', async ({ page }) => {
+  const r = await tapFromFoodTab(page, 'Dec 28 晚餐');
+  expect(r.atBottom).toBe(true);
+  expect(r.off).toBeGreaterThanOrEqual(0);
+  expect(r.rowBottom).toBeLessThanOrEqual(r.boxH);
+});
