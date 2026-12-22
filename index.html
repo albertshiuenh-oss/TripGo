@@ -2855,11 +2855,28 @@ function scrollToStop(i){
   };
   requestAnimationFrame(go); setTimeout(go,120); setTimeout(go,380);
 }
-function centerItineraryToday(){
-  var box=document.getElementById('pane-itinerary'), list=document.getElementById('stop-list');
-  if(!box||!list||!box.classList.contains('on')) return false;
-  var hdr=pickFocusHdr(list,'.day-hdr');
-  if(hdr) centerBlock(box,hdr,dayBlockEnd(hdr,'.day-hdr'));
+// 第一次打開行程頁要對準的那一筆：①今天正在進行中的（抵達 ≤ 現在 < 離開，可跨午夜）②否則下一站（行程還沒開始就是第一筆）③整個行程都過了 → 第一筆
+function findFocusStopIdx(){
+  var now=new Date(), today=todayISO(), nowM=now.getHours()*60+now.getMinutes();
+  for(var i=0;i<S.stops.length;i++){
+    var s=S.stops[i], a=timeToMinutes(s.arrive), d=timeToMinutes(s.depart);
+    if(a==null||d==null||labelToDate(s.day||'')!==today) continue;
+    if(d<a) d+=1440;
+    if(a<=nowM&&nowM<d) return i;
+  }
+  var n=findNextStopIdx();
+  return n>=0?n:(S.stops.length?0:-1);
+}
+function centerItineraryToday(){   // 名稱保留（多處呼叫）：現在是「對準現在這個時間的那一筆」
+  var box=document.getElementById('pane-itinerary');
+  if(!box||!box.classList.contains('on')) return false;
+  var i=findFocusStopIdx(), row=i>=0&&document.getElementById('sw-'+i);
+  if(!row) return true;
+  var prev=row.previousElementSibling, target=prev&&prev.classList&&prev.classList.contains('day-hdr')?prev:row;   // 當天第一筆 → 連日期標題一起
+  var b=box.getBoundingClientRect(); if(!b.height) return false;
+  var first=document.querySelector('#stop-list .day-hdr, #stop-list [id^="sw-"]');
+  if(target===first){ box.scrollTop=0; return true; }   // 行程第一筆：停在最上面（語言列也看得到）
+  box.scrollTop=Math.max(0,target.getBoundingClientRect().top-b.top+box.scrollTop-4);
   return true;
 }
 

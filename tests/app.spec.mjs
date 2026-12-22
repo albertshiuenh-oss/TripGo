@@ -127,44 +127,66 @@ test.describe('天氣：今天', () => {
 });
 
 test.describe('行程／餐廳：今天', () => {
-  test('行程頁：今天的日期標題有「今天」標示，開啟時自動置中', async ({ page }) => {
+  // 行程清單裡某個元素距離清單頂端多少 px（對準＝放在最上方）
+  const topOff = (page, fn) => page.evaluate((src) => {
+    const box = document.getElementById('pane-itinerary').getBoundingClientRect();
+    const el = new Function('return (' + src + ')')()();
+    return el ? Math.round(el.getBoundingClientRect().top - box.top) : null;
+  }, fn.toString());
+
+  test('行程頁：今天的日期標題有「今天」標示；開啟時對準下一站（當天第一筆時連日期標題一起放在最上方）', async ({ page }) => {
     await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
-    await page.clock.setFixedTime(new Date('2026-10-10T12:00:00+08:00'));
+    await page.clock.setFixedTime(new Date('2026-10-10T12:00:00+08:00'));   // 下一站 = Dinner 10（18:00）
     await enterTrip(page);
     const hdr = page.locator('.day-hdr.day-today');
     await expect(hdr).toHaveCount(1);
     await expect(hdr).toContainText('Oct 10');
     await expect(hdr.locator('.day-badge')).toHaveText('今天');
-    // today's block (header + its stop) is in the middle of the pane
-    await expect.poll(() => page.evaluate(() => {
-      const box = document.getElementById('pane-itinerary').getBoundingClientRect();
-      const h = document.querySelector('.day-hdr.day-today').getBoundingClientRect();
-      const last = document.querySelector('.day-hdr.day-today').nextElementSibling.getBoundingClientRect();
-      return Math.abs((h.top + last.bottom) / 2 - (box.top + box.bottom) / 2);
-    })).toBeLessThan(80);
+    await expect.poll(() => topOff(page, () => document.querySelector('.day-hdr.day-today'))).toBeLessThan(12);
   });
 
-  test('行程頁：行程還沒開始時不標示、也不捲動', async ({ page }) => {
+  test('行程頁：現在正在進行中的那一筆（抵達～離開之間）放在最上方', async ({ page }) => {
+    await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
+    await page.clock.setFixedTime(new Date('2026-10-10T18:40:00+08:00'));   // Dinner 10：18:00～19:30
+    await enterTrip(page);
+    await expect.poll(() => page.evaluate(() => S.stops[findFocusStopIdx()].name)).toBe('Dinner 10');
+    await expect.poll(() => topOff(page, () => document.querySelector('.day-hdr.day-today'))).toBeLessThan(12);
+  });
+
+  test('行程頁：今天的都結束了 → 對準下一天的第一筆', async ({ page }) => {
+    await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
+    await page.clock.setFixedTime(new Date('2026-10-10T20:00:00+08:00'));
+    await enterTrip(page);
+    await expect.poll(() => page.evaluate(() => S.stops[findFocusStopIdx()].name)).toBe('Dinner 11');
+    await expect.poll(() => topOff(page, () => [...document.querySelectorAll('.day-hdr')].find((x) => x.textContent.includes('Oct 11')))).toBeLessThan(12);
+  });
+
+  test('行程頁：行程還沒開始時不標示今天，停在第一筆（最上面）', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-09-20T12:00:00+08:00'));
     await enterTrip(page);
     await page.waitForTimeout(700);
     await expect(page.locator('.day-hdr.day-today')).toHaveCount(0);
+    expect(await page.evaluate(() => findFocusStopIdx())).toBe(0);
     expect(await page.locator('#pane-itinerary').evaluate((el) => el.scrollTop)).toBe(0);
   });
 
-  test('行程頁：今天沒有行程時，置中到下一個有行程的日子', async ({ page }) => {
+  test('行程頁：整個行程都過了 → 帶到行程第一筆', async ({ page }) => {
+    await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
+    await page.clock.setFixedTime(new Date('2026-10-25T12:00:00+08:00'));
+    await enterTrip(page);
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => findFocusStopIdx())).toBe(0);
+    expect(await page.locator('#pane-itinerary').evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('行程頁：今天沒有行程時，對準下一個有行程的日子', async ({ page }) => {
     const seed = longTrip();
     delete seed.tripgo.groups.TEST01.stops['-b10'];                        // nothing planned on Oct 10
     await page.addInitScript((s) => { window.__TG_SEED = s; }, seed);
     await page.clock.setFixedTime(new Date('2026-10-10T12:00:00+08:00'));
     await enterTrip(page);
     await expect(page.locator('.day-hdr.day-today')).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => {
-      const box = document.getElementById('pane-itinerary').getBoundingClientRect();
-      const h = [...document.querySelectorAll('.day-hdr')].find((x) => x.textContent.includes('Oct 11'));
-      const a = h.getBoundingClientRect(), z = h.nextElementSibling.getBoundingClientRect();
-      return Math.abs((a.top + z.bottom) / 2 - (box.top + box.bottom) / 2);
-    })).toBeLessThan(80);
+    await expect.poll(() => topOff(page, () => [...document.querySelectorAll('.day-hdr')].find((x) => x.textContent.includes('Oct 11')))).toBeLessThan(12);
   });
 
   test('「下一站」那一列有底色，且 id 沒被塞進 class 名稱', async ({ page }) => {
