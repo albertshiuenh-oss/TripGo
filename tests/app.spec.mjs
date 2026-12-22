@@ -127,44 +127,66 @@ test.describe('天氣：今天', () => {
 });
 
 test.describe('行程／餐廳：今天', () => {
-  test('行程頁：今天的日期標題有「今天」標示，開啟時自動置中', async ({ page }) => {
+  // 行程清單裡某個元素距離清單頂端多少 px（對準＝放在最上方）
+  const topOff = (page, fn) => page.evaluate((src) => {
+    const box = document.getElementById('pane-itinerary').getBoundingClientRect();
+    const el = new Function('return (' + src + ')')()();
+    return el ? Math.round(el.getBoundingClientRect().top - box.top) : null;
+  }, fn.toString());
+
+  test('行程頁：今天的日期標題有「今天」標示；開啟時對準下一站（當天第一筆時連日期標題一起放在最上方）', async ({ page }) => {
     await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
-    await page.clock.setFixedTime(new Date('2026-10-10T12:00:00+08:00'));
+    await page.clock.setFixedTime(new Date('2026-10-10T12:00:00+08:00'));   // 下一站 = Dinner 10（18:00）
     await enterTrip(page);
     const hdr = page.locator('.day-hdr.day-today');
     await expect(hdr).toHaveCount(1);
     await expect(hdr).toContainText('Oct 10');
     await expect(hdr.locator('.day-badge')).toHaveText('今天');
-    // today's block (header + its stop) is in the middle of the pane
-    await expect.poll(() => page.evaluate(() => {
-      const box = document.getElementById('pane-itinerary').getBoundingClientRect();
-      const h = document.querySelector('.day-hdr.day-today').getBoundingClientRect();
-      const last = document.querySelector('.day-hdr.day-today').nextElementSibling.getBoundingClientRect();
-      return Math.abs((h.top + last.bottom) / 2 - (box.top + box.bottom) / 2);
-    })).toBeLessThan(80);
+    await expect.poll(() => topOff(page, () => document.querySelector('.day-hdr.day-today'))).toBeLessThan(12);
   });
 
-  test('行程頁：行程還沒開始時不標示、也不捲動', async ({ page }) => {
+  test('行程頁：現在正在進行中的那一筆（抵達～離開之間）放在最上方', async ({ page }) => {
+    await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
+    await page.clock.setFixedTime(new Date('2026-10-10T18:40:00+08:00'));   // Dinner 10：18:00～19:30
+    await enterTrip(page);
+    await expect.poll(() => page.evaluate(() => S.stops[findFocusStopIdx()].name)).toBe('Dinner 10');
+    await expect.poll(() => topOff(page, () => document.querySelector('.day-hdr.day-today'))).toBeLessThan(12);
+  });
+
+  test('行程頁：今天的都結束了 → 對準下一天的第一筆', async ({ page }) => {
+    await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
+    await page.clock.setFixedTime(new Date('2026-10-10T20:00:00+08:00'));
+    await enterTrip(page);
+    await expect.poll(() => page.evaluate(() => S.stops[findFocusStopIdx()].name)).toBe('Dinner 11');
+    await expect.poll(() => topOff(page, () => [...document.querySelectorAll('.day-hdr')].find((x) => x.textContent.includes('Oct 11')))).toBeLessThan(12);
+  });
+
+  test('行程頁：行程還沒開始時不標示今天，停在第一筆（最上面）', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-09-20T12:00:00+08:00'));
     await enterTrip(page);
     await page.waitForTimeout(700);
     await expect(page.locator('.day-hdr.day-today')).toHaveCount(0);
+    expect(await page.evaluate(() => findFocusStopIdx())).toBe(0);
     expect(await page.locator('#pane-itinerary').evaluate((el) => el.scrollTop)).toBe(0);
   });
 
-  test('行程頁：今天沒有行程時，置中到下一個有行程的日子', async ({ page }) => {
+  test('行程頁：整個行程都過了 → 帶到行程第一筆', async ({ page }) => {
+    await page.addInitScript((s) => { window.__TG_SEED = s; }, longTrip());
+    await page.clock.setFixedTime(new Date('2026-10-25T12:00:00+08:00'));
+    await enterTrip(page);
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => findFocusStopIdx())).toBe(0);
+    expect(await page.locator('#pane-itinerary').evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('行程頁：今天沒有行程時，對準下一個有行程的日子', async ({ page }) => {
     const seed = longTrip();
     delete seed.tripgo.groups.TEST01.stops['-b10'];                        // nothing planned on Oct 10
     await page.addInitScript((s) => { window.__TG_SEED = s; }, seed);
     await page.clock.setFixedTime(new Date('2026-10-10T12:00:00+08:00'));
     await enterTrip(page);
     await expect(page.locator('.day-hdr.day-today')).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => {
-      const box = document.getElementById('pane-itinerary').getBoundingClientRect();
-      const h = [...document.querySelectorAll('.day-hdr')].find((x) => x.textContent.includes('Oct 11'));
-      const a = h.getBoundingClientRect(), z = h.nextElementSibling.getBoundingClientRect();
-      return Math.abs((a.top + z.bottom) / 2 - (box.top + box.bottom) / 2);
-    })).toBeLessThan(80);
+    await expect.poll(() => topOff(page, () => [...document.querySelectorAll('.day-hdr')].find((x) => x.textContent.includes('Oct 11')))).toBeLessThan(12);
   });
 
   test('「下一站」那一列有底色，且 id 沒被塞進 class 名稱', async ({ page }) => {
@@ -1771,4 +1793,43 @@ test('切到 English／日本語：行程頁的介面文字（停留、分類、
   await page.locator('#lang-bar .lb-b[data-l=""]').click();
   expect(await list()).toContain('停留 3時');
   await expect(page.locator('#btn-add-stop')).toContainText('新增景點');
+});
+
+async function tapFromFoodTab(page, name) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-24T10:00:00+09:00'));
+  await enterTrip(page);
+  await page.evaluate(() => {
+    const st = {}; let n = 0;
+    for (const d of ['Dec 24', 'Dec 25', 'Dec 26', 'Dec 27', 'Dec 28']) {
+      for (const [t, name, cat] of [['09:00', '景點', '景點'], ['12:00', '午餐', '餐廳'], ['15:00', '散步', '景點'], ['19:00', '晚餐', '餐廳']]) {
+        n++; st['-s' + String(n).padStart(2, '0')] = { name: d + ' ' + name, day: d, arrive: t, depart: t, lat: 35.1, lng: 129, category: cat, createdAt: n };
+      }
+    }
+    window.FB.set('tripgo/groups/TEST01/stops', st);
+  });
+  await page.waitForFunction(() => S.stops.length === 20);
+  await page.locator('.tab[data-pane="restaurant"]').click();
+  await page.locator('.rest-row', { hasText: name }).click();
+  await expect(page.locator('#pane-itinerary')).toHaveClass(/on/);
+  await page.waitForTimeout(800);   // 超過「捲到今天」的 350ms 和展開動畫
+  return page.evaluate((name) => {
+    const i = S.stops.findIndex((s) => s.name === name);
+    const box = document.getElementById('pane-itinerary').getBoundingClientRect(), row = document.getElementById('sw-' + i).getBoundingClientRect();
+    const p = document.getElementById('pane-itinerary');
+    return { off: row.top - box.top, atBottom: p.scrollTop >= p.scrollHeight - p.clientHeight - 1, rowBottom: row.bottom - box.top, boxH: box.height,
+      open: document.getElementById('se-' + i).classList.contains('open') || getComputedStyle(document.getElementById('se-' + i)).display !== 'none' };
+  }, name);
+}
+test('食住規畫點餐廳 → 跳回行程並捲到那家餐廳（展開），不會被「捲到今天」蓋掉', async ({ page }) => {
+  const r = await tapFromFoodTab(page, 'Dec 26 晚餐');
+  expect(r.off).toBeGreaterThanOrEqual(0);
+  expect(r.off).toBeLessThan(40);   // 在清單最上方
+  expect(r.open).toBe(true);
+});
+test('點清單最後一家餐廳：捲到底，餐廳完整出現在畫面裡', async ({ page }) => {
+  const r = await tapFromFoodTab(page, 'Dec 28 晚餐');
+  expect(r.atBottom).toBe(true);
+  expect(r.off).toBeGreaterThanOrEqual(0);
+  expect(r.rowBottom).toBeLessThanOrEqual(r.boxH);
 });

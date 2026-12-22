@@ -11,7 +11,7 @@
 /* ── TripGo boot: version, preview isolation, early error capture ──
    Must run before any other script touches localStorage or Firebase. */
 (function(){
-  window.TG_VERSION='5.18';
+  window.TG_VERSION='5.19';
   var PV=/\/preview\//.test(location.pathname)||/[?&]preview=1(&|$)/.test(location.search);
   window.TG_PREVIEW=PV;
 
@@ -58,7 +58,7 @@
   });
 })();
 </script>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231a3a5c'/%3E%3Ctext x='32' y='38' text-anchor='middle' fill='%23ffffff' font-size='36' font-weight='bold' font-family='system-ui%2C-apple-system'%3ET%3C/text%3E%3Ctext x='32' y='56' text-anchor='middle' fill='rgba(255%2C255%2C255%2C.65)' font-size='12' font-family='system-ui%2C-apple-system'%3Ev5.18%3C/text%3E%3C/svg%3E"/>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231a3a5c'/%3E%3Ctext x='32' y='38' text-anchor='middle' fill='%23ffffff' font-size='36' font-weight='bold' font-family='system-ui%2C-apple-system'%3ET%3C/text%3E%3Ctext x='32' y='56' text-anchor='middle' fill='rgba(255%2C255%2C255%2C.65)' font-size='12' font-family='system-ui%2C-apple-system'%3Ev5.19%3C/text%3E%3C/svg%3E"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="TripGo"/>
 <meta name="mobile-web-app-capable" content="yes"/>
@@ -1280,7 +1280,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#2B5F8E}
       <button class="login-submit" id="btn-pin-submit" disabled>登入 / 建立帳號</button>
       <div class="login-err-msg" id="login-err"></div>
     </div>
-    <div class="login-footer">TripGo v5.18</div>
+    <div class="login-footer">TripGo v5.19</div>
   </div>
 
 <div id="S-join" class="hide">
@@ -1297,7 +1297,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#2B5F8E}
   <div class="js-logo">🗺️</div>
   <div class="js-title">TripGo</div>
   <div class="js-sub-tag">團體旅遊管理 APP</div>
-  <div style="position:fixed;bottom:6px;left:0;right:0;text-align:center;font-size:10px;color:rgba(255,255,255,.45);z-index:1;letter-spacing:.3px">TripGo v5.18 &nbsp;·&nbsp; 2026-11-27</div>
+  <div style="position:fixed;bottom:6px;left:0;right:0;text-align:center;font-size:10px;color:rgba(255,255,255,.45);z-index:1;letter-spacing:.3px">TripGo v5.19 &nbsp;·&nbsp; 2026-12-17</div>
 
   <!-- Home -->
   <div id="js-home">
@@ -1943,7 +1943,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#2B5F8E}
 <!-- Main App JS -->
 <script>
 'use strict';
-// TripGo v5.18
+// TripGo v5.19
 
 // ════════════════════════════════
 // STATE
@@ -2845,11 +2845,38 @@ function renderStops(){
 }
 
 // Returns false when the pane isn't visible yet (caller retries later)
-function centerItineraryToday(){
-  var box=document.getElementById('pane-itinerary'), list=document.getElementById('stop-list');
-  if(!box||!list||!box.classList.contains('on')) return false;
-  var hdr=pickFocusHdr(list,'.day-hdr');
-  if(hdr) centerBlock(box,hdr,dayBlockEnd(hdr,'.day-hdr'));
+// 行程清單捲到第 i 個景點（放在清單上方，展開的內容在它下面）；展開動畫期間再對準一次
+function scrollToStop(i){
+  var go=function(){
+    var box=document.getElementById('pane-itinerary'), row=document.getElementById('sw-'+i);
+    if(!box||!row||!box.classList.contains('on')) return;
+    var b=box.getBoundingClientRect(), r=row.getBoundingClientRect();
+    box.scrollTop=Math.max(0,r.top-b.top+box.scrollTop-8);
+  };
+  requestAnimationFrame(go); setTimeout(go,120); setTimeout(go,380);
+}
+// 第一次打開行程頁要對準的那一筆：①今天正在進行中的（抵達 ≤ 現在 < 離開，可跨午夜）②否則下一站（行程還沒開始就是第一筆）③整個行程都過了 → 第一筆
+function findFocusStopIdx(){
+  var now=new Date(), today=todayISO(), nowM=now.getHours()*60+now.getMinutes();
+  for(var i=0;i<S.stops.length;i++){
+    var s=S.stops[i], a=timeToMinutes(s.arrive), d=timeToMinutes(s.depart);
+    if(a==null||d==null||labelToDate(s.day||'')!==today) continue;
+    if(d<a) d+=1440;
+    if(a<=nowM&&nowM<d) return i;
+  }
+  var n=findNextStopIdx();
+  return n>=0?n:(S.stops.length?0:-1);
+}
+function centerItineraryToday(){   // 名稱保留（多處呼叫）：現在是「對準現在這個時間的那一筆」
+  var box=document.getElementById('pane-itinerary');
+  if(!box||!box.classList.contains('on')) return false;
+  var i=findFocusStopIdx(), row=i>=0&&document.getElementById('sw-'+i);
+  if(!row) return true;
+  var prev=row.previousElementSibling, target=prev&&prev.classList&&prev.classList.contains('day-hdr')?prev:row;   // 當天第一筆 → 連日期標題一起
+  var b=box.getBoundingClientRect(); if(!b.height) return false;
+  var first=document.querySelector('#stop-list .day-hdr, #stop-list [id^="sw-"]');
+  if(target===first){ box.scrollTop=0; return true; }   // 行程第一筆：停在最上面（語言列也看得到）
+  box.scrollTop=Math.max(0,target.getBoundingClientRect().top-b.top+box.scrollTop-4);
   return true;
 }
 
@@ -4688,7 +4715,7 @@ function renderRestaurant(center){
   list.querySelectorAll('.rest-card').forEach(function(card){
     card.addEventListener('click',function(){
       var key=this.dataset.key, idx=S.stops.findIndex(function(s){return s._key===key;});
-      if(idx>=0){showPane('itinerary');tapStop(idx);}
+      if(idx>=0){ _centeredToday=true; showPane('itinerary'); tapStop(idx); scrollToStop(idx); }   // 不要再自動捲到今天
     });
   });
 }
@@ -6674,7 +6701,7 @@ window.addEventListener('load',function(){
       // 版本號
       ctx.fillStyle='rgba(255,255,255,0.65)';
       ctx.font='bold 28px system-ui,-apple-system,sans-serif';
-      ctx.fillText('v5.18',90,152);
+      ctx.fillText('v5.19',90,152);
       // 插入 apple-touch-icon
       var lnk=document.querySelector('link[rel="apple-touch-icon"]')||document.createElement('link');
       lnk.rel='apple-touch-icon'; lnk.href=c.toDataURL('image/png');
