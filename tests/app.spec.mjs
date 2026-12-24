@@ -1833,3 +1833,20 @@ test('點清單最後一家餐廳：捲到底，餐廳完整出現在畫面裡',
   expect(r.off).toBeGreaterThanOrEqual(0);
   expect(r.rowBottom).toBeLessThanOrEqual(r.boxH);
 });
+
+test('記帳可以選韓元（KRW），總額會換算成主幣別；主幣別也可以選 KRW', async ({ page }) => {
+  await enterTrip(page);
+  await page.locator('.tab[data-pane="expense"]').click();
+  await expect(page.locator('#m-currency option[value="KRW"]')).toHaveCount(1);
+  await expect(page.locator('#primary-currency option[value="KRW"]')).toHaveCount(1);
+  await page.evaluate(() => { const ex = S.expenses || {}; Object.keys(ex).forEach((k) => window.FB.remove('tripgo/groups/TEST01/expenses/' + k)); });
+  await page.locator('#btn-add-exp').click();
+  await page.locator('#m-name').fill('烤肉晚餐');
+  await page.locator('#m-amt').fill('70000');
+  await page.locator('#m-currency').selectOption('KRW');
+  await page.locator('#btn-exp-ok').click();
+  await expect(page.locator('.exp-card', { hasText: '烤肉晚餐' }).locator('.exp-amt')).toHaveText('KRW 70,000');
+  await expect(page.locator('#exp-total-num')).toHaveText('NTD 1,600', { timeout: 6000 });   // 70000 ÷ 1400 × 32
+  await page.locator('#primary-currency').selectOption('KRW');
+  await expect(page.locator('#exp-total-num')).toHaveText('KRW 70,000', { timeout: 6000 });
+});

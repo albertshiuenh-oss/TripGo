@@ -47,7 +47,7 @@ export const test = base.extend({
         const b = route.request().postDataJSON() || {};
         return route.fulfill({ json: { data: { translations: (b.q || []).map((x) => ({ translatedText: '[' + b.target + '] ' + x })) } } });
       }
-      if (url.includes('currency-api')) return route.fulfill({ json: { date: '2026-10-01', usd: { usd: 1, twd: 32, jpy: 150, eur: 0.92, ntd: 32 } } });
+      if (url.includes('currency-api')) return route.fulfill({ json: { date: '2026-10-01', usd: { usd: 1, twd: 32, jpy: 150, eur: 0.92, ntd: 32, krw: 1400 } } });
       return route.abort();
     });
     await use(page);
