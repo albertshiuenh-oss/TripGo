@@ -1850,3 +1850,56 @@ test('記帳可以選韓元（KRW），總額會換算成主幣別；主幣別�
   await page.locator('#primary-currency').selectOption('KRW');
   await expect(page.locator('#exp-total-num')).toHaveText('KRW 70,000', { timeout: 6000 });
 });
+
+test.describe('長按景點 → 複製景點名稱（取消多選打勾）', () => {
+  const row = (page, name) => page.evaluate((n) => 'sr-' + S.stops.findIndex((s) => s.name === n), name).then((id) => page.locator('#' + id));
+  const hold = async (page, loc, ms) => {
+    const b = await loc.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up();
+  };
+
+  test('按住 0.5 秒放開：複製名稱、跳提示；沒有勾選框和多選列；不會展開景點', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await enterTrip(page);
+    const r = await row(page, '道頓堀');
+    await hold(page, r, 700);
+    await expect(page.locator('#toast, .toast').first()).toContainText('已複製：道頓堀');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('道頓堀');
+    expect(await page.locator('.stop-cb').evaluateAll((els) => els.filter((e) => e.offsetParent && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0).length)).toBe(0);   // 勾選框不出現
+    await expect(page.locator('#ms-bar')).not.toHaveClass(/show/);
+    const i = await page.evaluate(() => S.stops.findIndex((s) => s.name === '道頓堀'));
+    await expect(page.locator('#se-' + i)).not.toHaveClass(/open/);
+  });
+
+  test('按住期間會變色提示；很快放開不會複製（照常是點擊）', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await enterTrip(page);
+    await page.evaluate(() => navigator.clipboard.writeText('原本的內容'));
+    const r = await row(page, '大阪城');
+    const b = await r.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(650);
+    await expect(r).toHaveClass(/lp-ready/);
+    await page.mouse.up();
+    await expect(r).not.toHaveClass(/lp-ready/);
+    await page.evaluate(() => navigator.clipboard.writeText('原本的內容'));
+    await hold(page, r, 150);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('原本的內容');
+  });
+
+  test('切到 English 時複製的是畫面上的英文名稱', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await enterTrip(page);
+    await page.evaluate(() => {
+      function P(o) { this.o = o; }
+      P.searchByText = () => Promise.resolve({ places: [{ id: 'x', displayName: 'Osaka Castle', addressComponents: [{ types: ['country'], shortText: 'JP' }] }] });
+      P.prototype.fetchFields = function () { return Promise.resolve({ place: { displayName: '大阪城' } }); };
+      google.maps.places.Place = P;
+    });
+    await page.locator('#lang-bar .lb-b[data-l="en"]').click();
+    await page.waitForFunction(() => document.querySelector('#stop-list').innerText.includes('Osaka Castle'));
+    await hold(page, await row(page, '大阪城'), 700);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Osaka Castle');
+  });
+});

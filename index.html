@@ -11,7 +11,7 @@
 /* ── TripGo boot: version, preview isolation, early error capture ──
    Must run before any other script touches localStorage or Firebase. */
 (function(){
-  window.TG_VERSION='5.20';
+  window.TG_VERSION='5.21';
   var PV=/\/preview\//.test(location.pathname)||/[?&]preview=1(&|$)/.test(location.search);
   window.TG_PREVIEW=PV;
 
@@ -58,7 +58,7 @@
   });
 })();
 </script>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231a3a5c'/%3E%3Ctext x='32' y='38' text-anchor='middle' fill='%23ffffff' font-size='36' font-weight='bold' font-family='system-ui%2C-apple-system'%3ET%3C/text%3E%3Ctext x='32' y='56' text-anchor='middle' fill='rgba(255%2C255%2C255%2C.65)' font-size='12' font-family='system-ui%2C-apple-system'%3Ev5.20%3C/text%3E%3C/svg%3E"/>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231a3a5c'/%3E%3Ctext x='32' y='38' text-anchor='middle' fill='%23ffffff' font-size='36' font-weight='bold' font-family='system-ui%2C-apple-system'%3ET%3C/text%3E%3Ctext x='32' y='56' text-anchor='middle' fill='rgba(255%2C255%2C255%2C.65)' font-size='12' font-family='system-ui%2C-apple-system'%3Ev5.21%3C/text%3E%3C/svg%3E"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="TripGo"/>
 <meta name="mobile-web-app-capable" content="yes"/>
@@ -129,6 +129,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#2B5F8E}
 .lang-bar .lb-b{border:1px solid var(--border);background:#fff;color:var(--text2);font-size:12px;font-weight:600;border-radius:12px;padding:2px 9px;cursor:pointer}
 .lang-bar .lb-b.on{background:var(--blue);border-color:var(--blue);color:#fff}
 .stop-local{color:var(--text)}
+.stop-row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.stop-row.lp-ready{background:#E3F0FF;transition:background .15s}
 .lang-msg{margin:4px 14px 0;padding:6px 10px;border-radius:8px;background:#FFF3E0;color:#B3530A;font-size:12px;line-height:1.5}
 .trip-intro{position:fixed;left:0;right:0;top:var(--tb-h,45px);z-index:7000;background:#fff;border-bottom:1px solid var(--border);box-shadow:0 8px 20px rgba(0,0,0,.12);
   max-height:0;overflow:hidden;transition:max-height .28s ease;padding:0 16px}
@@ -1280,7 +1282,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#2B5F8E}
       <button class="login-submit" id="btn-pin-submit" disabled>登入 / 建立帳號</button>
       <div class="login-err-msg" id="login-err"></div>
     </div>
-    <div class="login-footer">TripGo v5.20</div>
+    <div class="login-footer">TripGo v5.21</div>
   </div>
 
 <div id="S-join" class="hide">
@@ -1297,7 +1299,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#2B5F8E}
   <div class="js-logo">🗺️</div>
   <div class="js-title">TripGo</div>
   <div class="js-sub-tag">團體旅遊管理 APP</div>
-  <div style="position:fixed;bottom:6px;left:0;right:0;text-align:center;font-size:10px;color:rgba(255,255,255,.45);z-index:1;letter-spacing:.3px">TripGo v5.20 &nbsp;·&nbsp; 2026-12-24</div>
+  <div style="position:fixed;bottom:6px;left:0;right:0;text-align:center;font-size:10px;color:rgba(255,255,255,.45);z-index:1;letter-spacing:.3px">TripGo v5.21 &nbsp;·&nbsp; 2026-12-26</div>
 
   <!-- Home -->
   <div id="js-home">
@@ -1943,7 +1945,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#2B5F8E}
 <!-- Main App JS -->
 <script>
 'use strict';
-// TripGo v5.20
+// TripGo v5.21
 
 // ════════════════════════════════
 // STATE
@@ -2884,6 +2886,7 @@ function onStopListClick(e){
   // Re-attach for next click
   var el=document.getElementById('stop-list');
   if(el) el.addEventListener('click', onStopListClick, {once:true});
+  if(Date.now()-_lpCopiedAt<600) return;   // 長按複製後放開，不要當成點擊
 
   // Checkbox
   var cb=e.target.closest('.stop-cb');
@@ -3227,17 +3230,44 @@ function attachSwipe(i){
   },{passive:true});
 }
 
-// Long press -> multiselect
+// 長按景點 → 複製景點名稱（原本的「多選打勾」先取消）
+// iPhone 只允許在手指放開時寫入剪貼簿，所以按住 0.5 秒後先變色提示，放開時才複製
+var _lpCopiedAt=0;
+function copyText(text){
+  var ok=false;
+  try{
+    var ta=document.createElement('textarea'); ta.value=text; ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0,text.length);
+    ok=document.execCommand('copy'); ta.remove();
+  }catch(e){}
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function(){});
+  return ok||!!navigator.clipboard;
+}
 function attachLongpress(i){
   var row=document.getElementById('sr-'+i); if(!row) return;
-  var t=null;
-  function start(){ t=setTimeout(function(){ if(!MS_MODE){MS_MODE=true;MS_SET.clear();MS_SET.add(i);renderStops();updateMSBar();}else{toggleSel(i);} },500); }
-  function cancel(){ clearTimeout(t); }
-  row.addEventListener('touchstart',start,{passive:true});
-  row.addEventListener('touchend',cancel,{passive:true});
-  row.addEventListener('touchmove',cancel,{passive:true});
-  row.addEventListener('mousedown',start);
-  row.addEventListener('mouseup',cancel);
+  var t=null, ready=false, sx=0, sy=0;
+  function start(x,y,e){
+    if(e&&e.target&&e.target.closest&&e.target.closest('#sa-'+i+', .stop-transit, .transit-refresh, button')) return;   // 小箭頭是拖曳排序
+    sx=x; sy=y; ready=false; clearTimeout(t);
+    t=setTimeout(function(){ ready=true; row.classList.add('lp-ready'); if(navigator.vibrate) navigator.vibrate(15); },500);
+  }
+  function cancel(){ clearTimeout(t); ready=false; row.classList.remove('lp-ready'); }
+  function finish(){
+    clearTimeout(t);
+    if(!ready) return;
+    ready=false; row.classList.remove('lp-ready');
+    var st=S.stops[i]; if(!st) return;
+    var name=_nameLang?dispTitle(st):(st.name||'');
+    copyText(name); _lpCopiedAt=Date.now();
+    showToast('📋 已複製：'+name,1800);
+  }
+  row.addEventListener('touchstart',function(e){ var p=e.touches[0]; start(p.clientX,p.clientY,e); },{passive:true});
+  row.addEventListener('touchmove',function(e){ var p=e.touches[0]; if(Math.abs(p.clientX-sx)>10||Math.abs(p.clientY-sy)>10) cancel(); },{passive:true});
+  row.addEventListener('touchend',finish,{passive:true});
+  row.addEventListener('touchcancel',cancel,{passive:true});
+  row.addEventListener('mousedown',function(e){ start(e.clientX,e.clientY,e); });
+  row.addEventListener('mouseup',finish);
   row.addEventListener('mouseleave',cancel);
 }
 
@@ -6701,7 +6731,7 @@ window.addEventListener('load',function(){
       // 版本號
       ctx.fillStyle='rgba(255,255,255,0.65)';
       ctx.font='bold 28px system-ui,-apple-system,sans-serif';
-      ctx.fillText('v5.20',90,152);
+      ctx.fillText('v5.21',90,152);
       // 插入 apple-touch-icon
       var lnk=document.querySelector('link[rel="apple-touch-icon"]')||document.createElement('link');
       lnk.rel='apple-touch-icon'; lnk.href=c.toDataURL('image/png');
