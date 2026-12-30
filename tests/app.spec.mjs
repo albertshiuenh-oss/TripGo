@@ -1903,3 +1903,45 @@ test.describe('長按景點 → 複製景點名稱（取消多選打勾）', () 
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Osaka Castle');
   });
 });
+
+test.describe('長按複製：真的複製成功才顯示「已複製」', () => {
+  const holdRow = async (page, name) => {
+    const id = await page.evaluate((n) => 'sr-' + S.stops.findIndex((s) => s.name === n), name);
+    const b = await page.locator('#' + id).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+  };
+  const spy = (page, { api, legacy }) => page.evaluate(({ api, legacy }) => {
+    window.__calls = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => { window.__calls.push(['api', t]); return api ? Promise.resolve() : Promise.reject(new Error('NotAllowedError')); } } });
+    document.execCommand = (c) => { const sel = String(window.getSelection()) || (document.activeElement && document.activeElement.value) || ''; window.__calls.push(['legacy', c, document.querySelector('textarea[contenteditable]') ? document.querySelector('textarea[contenteditable]').value : sel]); return legacy; };
+  }, { api, legacy });
+
+  test('先用 Clipboard API；成功就不再用舊方法（舊方法在 iPhone 會寫入空白）', async ({ page }) => {
+    await enterTrip(page);
+    await spy(page, { api: true, legacy: true });
+    await holdRow(page, '道頓堀');
+    await expect(page.locator('#toast, .toast').first()).toContainText('已複製：道頓堀');
+    expect(await page.evaluate(() => window.__calls)).toEqual([['api', '道頓堀']]);
+  });
+
+  test('Clipboard API 被擋 → 改用舊方法（欄位不是唯讀、內容是景點名稱）', async ({ page }) => {
+    await enterTrip(page);
+    await spy(page, { api: false, legacy: true });
+    await holdRow(page, '道頓堀');
+    await expect(page.locator('#toast, .toast').first()).toContainText('已複製：道頓堀');
+    const calls = await page.evaluate(() => window.__calls);
+    expect(calls[0]).toEqual(['api', '道頓堀']);
+    expect(calls[1]).toEqual(['legacy', 'copy', '道頓堀']);
+    await expect(page.locator('body > textarea')).toHaveCount(0);   // 用完就移除
+  });
+
+  test('兩種都失敗 → 不說「已複製」，改成顯示名稱請手動輸入', async ({ page }) => {
+    await enterTrip(page);
+    await spy(page, { api: false, legacy: false });
+    await holdRow(page, '道頓堀');
+    await expect(page.locator('#toast, .toast').first()).toContainText('無法自動複製');
+    await expect(page.locator('#toast, .toast').first()).toContainText('道頓堀');
+    await expect(page.locator('#toast, .toast').first()).not.toContainText('已複製');
+  });
+});
